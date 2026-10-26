@@ -727,6 +727,16 @@ html.reveal-ready [data-reveal].is-in {
   margin-bottom: calc(var(--pill-size) * 1.6);
 }
 
+/* The always-lit pills, for touch and for the frames before any pointer
+   has moved — the proximity loop's inline --glow beats this the moment it
+   runs, which is why WorkSequence floors its own value rather than
+   relying on this alone. Static: no animation, no pulsing, nothing added
+   to the compositor beyond a shadow that was already being painted at
+   --glow: 0. Keep 0.55 in sync with GLOW_BASE in WorkSequence.tsx. */
+.pill[data-glow-base] {
+  --glow: 0.55;
+}
+
 .pill {
   --glow: 0;
   display: inline-flex;

@@ -62,6 +62,23 @@ const SET_C = [
 ];
 const SETS = [SET_A, SET_B, SET_C];
 
+/* The two roles the site actually positions on (CLAUDE.md: "Design
+   Engineer | Product Specialist") carry a permanent version of the glow
+   every pill already has on cursor proximity — same variable, same
+   yellow, just floored instead of resting at 0.
+
+   A floor rather than a value because the proximity loop writes --glow
+   as an INLINE style every frame, which would beat any stylesheet rule;
+   paint() below takes the max of the two. The CSS rule still matters on
+   touch, where no pointermove ever runs and nothing is written inline.
+
+   0.55 is deliberately short of the 1.0 a hovered pill reaches: enough
+   to read as lit, not enough to wash out the italic text inside it.
+   Keep in sync with .pill[data-glow-base] in globals.css — CSS cannot
+   read an attribute as a number, so the value is written in both. */
+const GLOW_BASE = 0.55;
+const ALWAYS_GLOW = new Set(["design engineer", "product designer"]);
+
 /* Vertical rhythm of the pills stage, in multiples of the pill's own size
    so it holds its proportions across viewports (see the --pill-size
    variable in globals.css). The row COUNT is what absorbs a taller screen,
@@ -615,7 +632,13 @@ export default function WorkSequence() {
         const dy = r.top + r.height / 2 - py;
         const d = Math.hypot(dx, dy);
         const g = d > GLOW_RADIUS ? 0 : (1 - d / GLOW_RADIUS) ** 2;
-        pill.style.setProperty("--glow", g.toFixed(3));
+        // Never dim the always-lit pills below their floor. dataset is a
+        // plain property read — no layout, which matters on a per-frame
+        // path like this one.
+        const base = pill.dataset.glowBase
+          ? parseFloat(pill.dataset.glowBase)
+          : 0;
+        pill.style.setProperty("--glow", Math.max(base, g).toFixed(3));
       });
     };
     const onMove = (e: PointerEvent) => {
@@ -1045,7 +1068,14 @@ export default function WorkSequence() {
                   .flat()
                   .map((label, i) => (
                   <span key={i} className="pill-slot inline-flex">
-                    <button type="button" className="pill" aria-label={label}>
+                    <button
+                      type="button"
+                      className="pill"
+                      aria-label={label}
+                      data-glow-base={
+                        ALWAYS_GLOW.has(label) ? GLOW_BASE : undefined
+                      }
+                    >
                       <span className="pill-inner">
                         <span className="pill-face">{label}</span>
                       </span>
