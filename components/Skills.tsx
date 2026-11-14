@@ -27,6 +27,11 @@ import { useAfterIntro } from "@/lib/use-after-intro";
  */
 type Tool = { name: string; icon?: string };
 
+/** Tool-name label under a logo. Shared with the /work project cards. */
+export const TOOL_LABEL =
+  "text-center text-[clamp(14px,1.1vw,17px)] leading-tight text-text-muted";
+export const TOOL_STACK = "flex flex-col items-center gap-2 md:gap-3";
+
 /* Descriptions are drafted from the project content already in this repo
    (see lib/projects.ts and CLAUDE.md) rather than invented — Sinai to
    edit/approve the wording. */
@@ -250,7 +255,7 @@ export default function Skills() {
                 {group.tools.map((tool, i) => (
                   <li key={tool.name} className="skill-tool">
                     {tool.icon ? (
-                      <span className="flex flex-col items-center gap-2 md:gap-3">
+                      <span className={TOOL_STACK}>
                         {/* Square, sized by the grid cell (not a fixed px
                             box) so it scales with whichever of the two
                             layouts is active. Padded on mobile: six equal
@@ -310,7 +315,7 @@ export default function Skills() {
                             legible at any size worth shrinking to, so it
                             is dropped there rather than wrapped small. */}
                         <span
-                          className={`hidden text-center text-[clamp(14px,1.1vw,17px)] leading-tight text-text-muted transition-opacity duration-500 md:block ${
+                          className={`hidden ${TOOL_LABEL} transition-opacity duration-500 md:block ${
                             open === group.title ? "opacity-100" : "opacity-0"
                           }`}
                         >

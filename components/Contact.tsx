@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { splitText } from "animejs";
 import RippleText from "@/components/RippleText";
 import FlipLink from "@/components/FlipLink";
@@ -29,10 +29,42 @@ const LINKS = [
 
 const LEAD = "Let’s build something";
 const WORD = "together.";
+const EMAIL = "hello@sinairhodes.com";
+
+/* navigator.clipboard needs a secure context (and is missing on older
+   iOS); the hidden-textarea + execCommand path covers the rest, with
+   setSelectionRange because iOS Safari ignores select() alone. */
+async function copyText(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.readOnly = true;
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.select();
+    ta.setSelectionRange(0, text.length);
+    const ok = document.execCommand("copy");
+    ta.remove();
+    return ok;
+  }
+}
 
 export default function Contact() {
   const sectionRef = useRef<HTMLElement>(null);
   const pinRef = useRef<HTMLDivElement>(null);
+  const [copied, setCopied] = useState(false);
+  const copyTimer = useRef(0);
+
+  const onCopy = async () => {
+    if (!(await copyText(EMAIL))) return;
+    setCopied(true);
+    clearTimeout(copyTimer.current);
+    copyTimer.current = window.setTimeout(() => setCopied(false), 1600);
+  };
 
   useEffect(() => {
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
@@ -268,13 +300,27 @@ export default function Contact() {
         </h2>
 
         <div className="contact-cta">
-          <a
-            href="mailto:hello@sinairhodes.com"
-            className="group has-rule relative mt-14 inline-flex items-baseline text-body-l font-medium md:text-heading"
-          >
-            <RippleText arrow="right">Contact me</RippleText>
-            <span aria-hidden className="hover-rule" />
-          </a>
+          <div className="mt-14 flex flex-wrap items-baseline gap-x-8 gap-y-3">
+            <a
+              href={`mailto:${EMAIL}`}
+              className="group has-rule relative inline-flex items-baseline text-body-l font-medium md:text-heading"
+            >
+              <RippleText arrow="right">Contact me</RippleText>
+              <span aria-hidden className="hover-rule" />
+            </a>
+            <span className="inline-flex items-baseline gap-4">
+              <span className="select-text text-body-m text-text-secondary">
+                {EMAIL}
+              </span>
+              <button
+                type="button"
+                onClick={onCopy}
+                className="py-3 text-overline uppercase tracking-[0.05em] text-text-muted hover:text-text"
+              >
+                <span aria-live="polite">{copied ? "Copied" : "Copy"}</span>
+              </button>
+            </span>
+          </div>
 
           {/* Same word-flip and drawn underline as the nav bar, so every
               standing link on the site behaves the same way. */}

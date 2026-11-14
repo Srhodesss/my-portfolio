@@ -18,9 +18,8 @@
  * on Cuttlesw!sh is Sinai's own account of the CAD work; the group
  * portfolio says "Final CAD Model" without naming the package.
  *
- * Tools are rendered as marks only, with no text label, so the row reads
- * as a set of software rather than a second list of skills. Each name
- * survives as the image's alt text and title.
+ * Tools render as marks with the name underneath, labelled exactly as the
+ * Skills section labels its tools (TOOL_LABEL in Skills.tsx).
  */
 
 export type WorkLink = { label: string; href: string; external?: boolean };
@@ -45,7 +44,7 @@ export type WorkMeta = {
 };
 
 const FIGMA_PROTO =
-  "https://www.figma.com/proto/PmwFyUaUryU0T8ocQ5CZgA/Interax-UI?node-id=8-68&starting-point-node-id=8%3A68&locale=en";
+  "https://www.figma.com/proto/PmwFyUaUryU0T8ocQ5CZgA/Interax-UI?node-id=8-68&p=f&viewport=139%2C296%2C0.54&t=798WbSJvh3Ch12F7-1&scaling=scale-down&content-scaling=fixed&starting-point-node-id=8%3A68&page-id=0%3A1";
 
 const TOOL = {
   figma: { name: "Figma", icon: "/logos/Figma.png" },

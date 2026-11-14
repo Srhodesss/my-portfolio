@@ -11,6 +11,7 @@ import { projects } from "@/lib/projects";
 import { WORK_MEDIA, type WorkImage } from "@/lib/work-images";
 import { WORK_META } from "@/lib/work-meta";
 import RippleText from "@/components/RippleText";
+import { TOOL_LABEL, TOOL_STACK } from "@/components/Skills";
 
 /**
  * /work — an editorial index. A persistent left sidebar lists every
@@ -639,14 +640,15 @@ export default function WorkIndex() {
                         {meta.tools.length > 0 && (
                           <ul className="mt-7 flex w-full flex-wrap items-center justify-between gap-x-5 gap-y-4 pr-2">
                             {meta.tools.map((tool) => (
-                              <li key={tool.name} title={tool.name}>
+                              <li key={tool.name} className={TOOL_STACK}>
                                 <Image
                                   src={tool.icon}
-                                  alt={tool.name}
+                                  alt=""
                                   width={64}
                                   height={64}
                                   className="h-16 w-16 object-contain"
                                 />
+                                <span className={TOOL_LABEL}>{tool.name}</span>
                               </li>
                             ))}
                             {/* A pair spread edge to edge reads as two

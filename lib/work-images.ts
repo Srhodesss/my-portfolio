@@ -29,12 +29,14 @@ export const WORK_MEDIA: Record<
     collage: [],
   },
   "interax": {
-    hero: { src: "/work/interax/hero.jpg", alpha: false, w: 1800, h: 1260 },
+    // Four-screen image leads; the rest keep their order, with spans
+    // pinned to what they had before the move shifted their indices.
+    hero: { src: "/work/interax/c4.jpg", alpha: false, w: 1800, h: 1225, light: true },
     collage: [
-      { src: "/work/interax/c1.png", alpha: true, w: 1800, h: 1012 , light: true },
-      { src: "/work/interax/c2.png", alpha: true, w: 1490, h: 555, light: true, bordered: true },
-      { src: "/work/interax/c3.png", alpha: true, w: 1739, h: 1012 , light: true },
-      { src: "/work/interax/c4.jpg", alpha: false, w: 1800, h: 1225, light: true, full: true },
+      { src: "/work/interax/hero.jpg", alpha: false, w: 1800, h: 1260, full: true },
+      { src: "/work/interax/c1.png", alpha: true, w: 1800, h: 1012 , light: true, span: 12 },
+      { src: "/work/interax/c2.png", alpha: true, w: 1490, h: 555, light: true, bordered: true, span: 7 },
+      { src: "/work/interax/c3.png", alpha: true, w: 1739, h: 1012 , light: true, span: 5 },
     ],
   },
   "cardo": {
