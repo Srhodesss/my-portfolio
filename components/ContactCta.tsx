@@ -6,9 +6,9 @@ import RippleText from "@/components/RippleText";
 /**
  * The Contact row: "Contact me" (mailto), the address, and Copy.
  *
- * Hover sequence on Contact me or the address (one shared state via the
- * display:contents `contact-pair` wrapper; the address is NOT inside the
- * mailto link): the existing ripple + arrow run and the address rises with
+ * Hover sequence anywhere in the area around Contact me and the address
+ * (one shared state via the `contact-pair` wrapper; the address is NOT inside the
+ * mailto link, but a click on it triggers that link): the existing ripple + arrow run and the address rises with
  * the arrow (same offset, delay, duration, easing); when the arrow's rise
  * ends the address runs one pulse of the site's cursor-ch-wave. One line
  * grows left to right from Contact me's left edge to the address's end. Copy keeps the LinkedIn/CV flip on hover and
@@ -229,11 +229,13 @@ export default function ContactCta() {
   return (
     <div ref={rowRef} className="mt-14 flex flex-wrap items-center gap-x-8 gap-y-3">
       {/* `group` drives Contact me's existing ripple from either child;
-          display:contents keeps all items in the row's own flex flow (the
-          same wrapping as before). The 3.5px nudges line the address's and
+          On desktop it is a fixed block with 32px (24px left) of padding,
+          cancelled by equal margins, so the hover belongs to that area and
+          not to the text: the address can rise without leaving the cursor
+          behind. Below md, display:contents keeps the row's wrapping. The 3.5px nudges line the address's and
           Copy's glyphs up with the arrow's: centring the boxes leaves the
           arrow's ink ~3.5px lower than the text's (measured at desktop). */}
-      <div ref={pairRef} className="contact-pair group contents">
+      <div ref={pairRef} className="contact-pair group contents md:-my-8 md:-ml-6 md:-mr-4 md:flex md:items-center md:gap-x-8 md:py-8 md:pl-6 md:pr-4">
         <a
           ref={ctaRef}
           href={`mailto:${EMAIL}`}
@@ -244,8 +246,17 @@ export default function ContactCta() {
         </a>
         {/* -ml-8/pl-8 folds the row gap into the address's hit area, so
             moving from Contact me to the address never drops the hover.
-            contact-email-lift carries the rise shared with the arrow. */}
-        <span className="contact-email-lift -ml-8 inline-block pl-8">
+            contact-email-lift carries the rise shared with the arrow.
+            Clicking here opens the same mailto, so everything above the
+            underline is one target; the vertical padding reaches the line
+            even while raised. Not a second <a>: that would be a duplicate
+            tab stop and stop the address being drag-selected. */}
+        <span
+          onClick={() => {
+            if (getSelection()?.isCollapsed !== false) ctaRef.current?.click();
+          }}
+          className="contact-email-lift -ml-8 inline-block cursor-pointer pl-8 md:-my-4 md:py-4"
+        >
           {/* Glyph spans carry the wave; a transparent plain-text copy on
               top carries selection, copying and screen readers (glyph
               spans each become their own unit in Safari's selection). No
