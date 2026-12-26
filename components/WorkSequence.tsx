@@ -7,7 +7,6 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import { projects } from "@/lib/projects";
-import { useProjectPeek, peekId } from "@/components/ProjectPeek";
 import { useAfterIntro } from "@/lib/use-after-intro";
 
 /**
@@ -24,8 +23,8 @@ import { useAfterIntro } from "@/lib/use-after-intro";
  *   5. The whole stage fades to black before the pin releases into Skills.
  *
  * Layered interactions survive the merge: cursor-proximity glow and
- * drag-out on the pills; spring hover and the shared-layout peek on the
- * folder sheets.
+ * drag-out on the pills; the folder's open-and-fan hover, the whole
+ * folder one link to the Projects page.
  *
  * Reduced motion / no JS: no pin, no timeline — the pills rows and the
  * folder simply sit in normal flow, static and visible (the `seq-live`
@@ -140,55 +139,146 @@ const GLOW_RADIUS = 260;
 /* ---- folder data --------------------------------------------------- */
 // Kept to CLAUDE.md's curated five (plus Verdure): the homepage sequence
 // excludes NBCUniversal/Hayu work, which /work's Projects index still
-// carries at the top. REST_DOC_Y / HOVER_DOC_Y below are sized to this
-// list's length, not lib/projects.ts's — keep them in step if it grows.
+// carries at the top. REST_DOC_Y below is sized to this list's length,
+// not lib/projects.ts's — keep it in step if it grows.
 const DOC_PROJECTS = projects.filter((p) => p.slug !== "tv-tech-info-screen");
-const SPRING_IN = { duration: 0.42, ease: "back.out(2.2)" } as const;
-const SPRING_OUT = { duration: 0.34, ease: "back.out(1.3)" } as const;
 const PRESS = { duration: 0.12, ease: "power2.out" } as const;
 const REST_DOC_Y = [3, 0, -3, -6, -9, -12];
-const HOVER_DOC_Y = [-14, -19, -24, -29, -34, -39];
-const FOLDER_DROP = 46; // px the folder sinks as the stack lifts
-const FOLDER_SCALE = 0.035; // how much it swells, at full lift
-const CAPTION_DROP = 58; // px the caption moves to stay clear of it
 
-const MIN_LIFT = 0.08; // a hint of opening even where there is no room at all
-const MAX_LIFT = 3.4; // backstop; the px cap below is what normally binds
+/* ---- folder hover: motion matched to a reference folder ------------- */
+/* Measured frame by frame from the reference (spec and evidence in
+   .reanimate/folder/). One progress value q drives the front panel:
+   q = 0 closed, q = 1 open. The reference's curves run on q, and q is
+   mapped to an angle by frontAngle() below. */
 
-/* How far the stack travels, as a proportion of the FOLDER's own height —
-   not of the space above it. Driving it from the gap to the top of the
-   viewport made the reveal wildly inconsistent: 0.075 of the folder on a
-   phone, 0.46 on a tablet, 0.12 on a short laptop window. This is the
-   ratio measured on a 16" MacBook Pro (folder 466px, travel 195px), so
-   that display is unchanged and everything smaller scales down with its
-   own folder. MAX_RISE is the same measurement as an absolute ceiling, so
-   nothing larger ever exceeds it either. */
-/* Reference is what was actually live on sinairhodes.com (the last
-   deployed commit, 919d007) before the proportional-reveal work started —
-   measured directly by checking that commit out and running it: a
-   constant 110px rise, ratio 0.236 of the folder's own height, at every
-   height tested (1728x1117, 1512x945, 1512x982). A prior pass here had
-   drifted the reference up to 195px / 0.418 through several rounds of
-   recalibration; that was corrected back to this 110px/0.236 reference,
-   but reported live as still opening too far on hover — cut by roughly a
-   quarter from there (110 -> 82, 0.236 -> 0.18), same proportional
-   scaling either side of it, not a re-tune of the mechanism itself.
-   Then nudged back up ~12% (82 -> 92, 0.18 -> 0.20) as opening slightly
-   too little, then trimmed 5% off that (92 -> 87, 0.20 -> 0.19): still
-   the same cap-and-scale mechanism throughout, only the 16" MBP
-   reference maximum moves, with every smaller viewport scaling against
-   whatever that reference currently is. */
-const RISE_RATIO = 0.19;
-const MAX_RISE = 87;
-/* Purely a safety: an unusually short window can put the folder nearer
-   the top than the proportional travel would clear, and the top sheet
-   must not leave the screen. Only binds on those. */
+/* Front, hover in: a damped spring. Fitted to the reference first
+   (decay 10.1, freq 21.7: damping ratio 0.42, ~23% / 11px overshoot),
+   then softened to ratio 0.566 at the same natural frequency (stiffness
+   573, damping 27.1) — about half the overshoot (~12% / 5.5px of top
+   edge travel), settled by ~250ms. OPEN_S just contains the settle. */
+const SPRING_DECAY = 13.54; // 1/s
+const SPRING_FREQ = 19.74; // damped angular frequency, rad/s
+const OPEN_S = 0.6;
+const springEase = (p: number) => {
+  const t = p * OPEN_S;
+  return (
+    1 -
+    Math.exp(-SPRING_DECAY * t) *
+      (Math.cos(SPRING_FREQ * t) +
+        (SPRING_DECAY / SPRING_FREQ) * Math.sin(SPRING_FREQ * t))
+  );
+};
+
+/* Cards, desktop. At rest they sit deep in the folder: only a sliver of
+   each top edge shows above the front (the front card REST_SLIVER of its
+   own height, each card behind it REST_STEP more). Measured against the
+   front at runtime, because WebKit and Blink size the cards differently
+   (aspect-ratio with % padding: 380px vs 356px tall at 1440×900).
+
+   On hover every card is the same size (the CSS stack's per-card scale is
+   dropped) and they rise by the same amount as the folder opens, fanning
+   evenly like a hand of cards: back card on the left, front card on the
+   right, rotations spaced evenly from -FAN_MAX_DEG to +FAN_MAX_DEG, each
+   pivoting on its own bottom edge, tops spaced FAN_SPACING of a card
+   width apart. That spacing is the most the fan can take while the part
+   of every card below the open front's top edge stays inside the front's
+   outline (±8° and a 474px card in a 560px front leave ~21px a card).
+   They start from the centre outwards, one after another.
+
+   No overshoot: a long, soft landing. */
+const REST_SLIVER = 0.018;
+const REST_STEP = 0.012;
+const FAN_MAX_DEG = 8;
+const FAN_SPACING = 0.045; // of card width, between neighbouring tops
+const FAN_START_ORDER = [2, 3, 1, 4, 0, 5]; // fan positions, centre out
+const RISE_S = 0.8;
+const RISE_EASE = "power3.out";
+const RISE_STAGGER = 0.045;
+
+/* Carousel, while hovered. The cards circulate THROUGH the folder: the
+   front card slides down into the pocket, straightening as it goes, and
+   the next one is simply there behind it; once it is completely hidden by
+   the folder front it moves to the back of the stacking order, and rises
+   again behind the others. Nothing fades and nothing jumps the stack —
+   the folder itself hides the change. One shared phase drives every card,
+   one slot apart, at a constant rate; only start and stop ease.
+
+   LOOP_S      one full loop of all the cards — the speed knob
+   RAMP_S      ease up to full speed once the fan has landed
+   POCKET_GAP  how far (px) the hidden card's top stays below the open
+               front's top edge. A card is taller than the pocket, so it
+               also draws in slightly on the way down (about 0.85 at the
+               deepest point, out of sight) rather than poke out below.
+   SHADE       black overlay opacity per slot, the CSS stack's darkening */
+const LOOP_S = 13;
+const RAMP_S = 1.2;
+const POCKET_GAP = 14;
+
+/* Life inside the loop, both faded in and out with the loop's own speed:
+   DRIFT / ZOOM  over the last two slots of travel (the front card and
+                 the one it uncovers; the rest are hidden) each picture glides DRIFT % either side of centre within its
+                 frame while easing from 1 + ZOOM down to its true size
+   LEAN_*        the fan leans toward the cursor, nearest card most
+   LEAN_S        how long the lean takes to catch up */
+const DRIFT = 4;
+const ZOOM = 0.1;
+const LEAN_X = 14; // px
+const LEAN_Y = 5; // px
+const LEAN_DEG = 1.2;
+const LEAN_S = 0.22;
+const SHADE = [0, 0.14, 0.26, 0.38, 0.5, 0.6];
+
+/* Hover out: one glide. From wherever each card is, it straightens, comes
+   to centre and sinks to rest in a single eased move, and the front closes
+   over the second half of it. */
+const DROP_S = 0.6;
+const SHUT_S = 0.42;
+const SHUT_AT = 0.26;
+
+/* How far the cards rise from their deep resting place: a
+   proportion of the folder's own height, capped, and held back only
+   where the screen is too short to keep MIN_CLEARANCE above the highest
+   card. 0.48 / 224 from the deep resting place (was 0.19 / 87 from the
+   shallow stack); the fan's rotated corners make MIN_CLEARANCE the
+   binding limit on shorter screens. */
+const RISE_RATIO = 0.48;
+const MAX_RISE = 224;
 const MIN_CLEARANCE = 40;
+
+/* The reference front rests already tipped 20° toward the viewer and
+   opens to 35°; this one rests flat. Copying the angles would barely
+   move a flat panel's top edge, so frontAngle() returns the angle that
+   drops this panel's top edge by the same fraction of its height as the
+   reference's at the same q. Projected top edge, as a fraction of the
+   panel's height, for a tilt of `deg` under perspective k × height: */
+const topEdge = (deg: number, k: number) => {
+  const a = (deg * Math.PI) / 180;
+  return (Math.cos(a) * k) / (k - Math.sin(a));
+};
+const REF_REST_DEG = 20;
+const REF_SWING_DEG = 15;
+const REF_K = 8.38; // reference perspective ÷ front height (2000 / 238.6)
+const REF_TOP_REST = topEdge(REF_REST_DEG, REF_K);
+const frontAngle = (q: number, k: number) => {
+  if (q <= 1e-4) return 0;
+  const target =
+    1 - (REF_TOP_REST - topEdge(REF_REST_DEG + REF_SWING_DEG * q, REF_K));
+  // Tilting a flat panel toward the viewer first lifts its top edge a
+  // hair (perspective) before dropping it; search only past that peak,
+  // at asin(1/k), where the edge falls monotonically.
+  let lo = (Math.asin(1 / k) * 180) / Math.PI;
+  let hi = 89;
+  for (let n = 0; n < 24; n++) {
+    const mid = (lo + hi) / 2;
+    if (topEdge(mid, k) > target) lo = mid;
+    else hi = mid;
+  }
+  return (lo + hi) / 2;
+};
 
 export default function WorkSequence() {
   const rootRef = useRef<HTMLElement>(null);
   const pinRef = useRef<HTMLDivElement>(null);
-  const peek = useProjectPeek();
   const router = useRouter();
   const marqueeRef = useRef<gsap.core.Tween[]>([]);
   // Row/copy measurement below is plain DOM reads — cheap, and needed
@@ -820,7 +910,9 @@ export default function WorkSequence() {
 
   /* ---- folder spring hover ----------------------------------------- */
   useEffect(() => {
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    // Reduced motion keeps the hover, minus the motion: the fan is set
+    // instantly and the stack never rotates (see open/close).
+    const rm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     // Mouse only — same gate as the proximity glow above, and for the
     // same reason. pointerenter/pointerleave fire for touch too, and
     // .work-folder sits at a fixed screen position under
@@ -829,11 +921,9 @@ export default function WorkSequence() {
     // visibility separates them), exactly where a scrolling thumb often
     // rests. The instant the scrub timeline made it hit-testable
     // (visibility:visible) mid-scroll, a stray pointerenter under a
-    // stationary finger ran calibrate()'s 8-round synchronous
-    // getBoundingClientRect()/gsap.set() bisection and a full settle()
+    // stationary finger started a measurement pass and a full hover
     // tween on top of the scrub timeline's own writes to the same
-    // element — once, since calibrate caches per viewport size, which
-    // is exactly the reported "juddery first time, smooth after" shape.
+    // element — the reported "juddery first time, smooth after" shape.
     // The click-to-open-then-navigate behaviour below still has to work
     // on touch, so only the hover/press listeners stay behind this gate
     // — the click handler is attached unconditionally further down.
@@ -849,135 +939,413 @@ export default function WorkSequence() {
     // rotateX isn't also being re-eased by an independent CSS transition
     // underneath it. That double-easing was part of what read as lag.
     root.classList.add("spring-on");
-    const caption = root.querySelector<HTMLElement>(".seq-caption");
     let pressed = false;
 
-    /* The CSS already stacks the sheets with `translate(-50%, -12%)` and
-       friends, which is what a no-JS or reduced-motion visitor sees. GSAP
-       parses that percentage into its `y` (px) channel, and `yPercent` is
-       then a SEPARATE channel added on top — so every offset was being
-       applied twice the moment the first hover tween touched a sheet, and
-       the stack opened about twice as far as the numbers here say. Zero
-       the px channel once and let yPercent own the axis outright. */
-    gsap.set(docs, { y: 0, yPercent: (i: number) => REST_DOC_Y[i] });
+    /* The CSS stacks the sheets with `translate(-50%, -12%)` and friends
+       (what no-JS, reduced-motion and touch visitors see). GSAP parses
+       those percentages into px, so hand them to the percentage channels
+       instead: xPercent keeps each card centred at any size, and x / y /
+       rotation are then free for the rest position and the fan. */
+    gsap.set(docs, {
+      x: 0,
+      xPercent: -50,
+      y: 0,
+      yPercent: (i: number) => REST_DOC_Y[i],
+    });
 
-    /* One factor scales the entire reveal — sheet fan, folder drop and
-       caption drop together — chosen so the topmost sheet lands
-       the proportional distance above. Measured at rest rather
-       than assumed, because the folder is centred in the stage and so its
-       resting height above the fold changes with the viewport. */
-    let lift = 1;
-    let calibratedAt = "";
+    /* Front panel: progress q drives the angle (see frontAngle). k is
+       this folder's perspective over the panel's height, read live so it
+       tracks the CSS. */
+    const state = { q: 0 };
+    const k = () =>
+      parseFloat(getComputedStyle(folder).perspective) / front.offsetHeight || 20;
+    const applyFront = () => {
+      gsap.set(front, { rotateX: -frontAngle(state.q, k()) });
+    };
+    let closeTl: gsap.core.Timeline | null = null;
+    let over = false;
 
-    /* Choose the lift by measuring, not by arithmetic. The sheets are each
-       scaled differently, GSAP's yPercent resolves against the element's
-       own box, and the folder's own scale-up moves the top edge as well —
-       two attempts at a closed form for "where does the top sheet end up"
-       came out 2x and then 20% wrong. Bisection needs none of that: the
-       top edge falls monotonically as the lift grows, so eight probes land
-       within a pixel. Each probe is a synchronous set-and-read; everything
-       is put back before the tween is built, so nothing is painted mid
-       measurement, and it only runs when the viewport size has changed. */
-    const calibrate = () => {
+    /* Deep resting place (desktop only; touch keeps the CSS stack). Per
+       viewport size, measured with the front closed and the cards
+       straight; the folder's own scroll-in scale is divided out. */
+    let restY = docs.map(() => 0);
+    /* Carousel state: phase advances 1 per slot of travel. Card i sits
+       at loop position N - i + phase; at a whole phase it rests in slot
+       slotOf(i). Carries over between hovers. */
+    const N = docs.length;
+    const car = { phase: 0, speed: 0 };
+    const mod = (a: number, n: number) => ((a % n) + n) % n;
+    const slotOf = (i: number) => mod(i - Math.round(car.phase), N);
+    let restAt = "";
+    const measureRest = () => {
       const key = `${window.innerWidth}x${window.innerHeight}`;
-      if (key === calibratedAt || !docs.length) return;
+      if (!fine || key === restAt || !docs.length) return;
+      gsap.set(docs, {
+        y: 0,
+        yPercent: 0,
+        rotation: 0,
+        x: 0,
+        scale: 1,
+        transformOrigin: "50% 100%",
+        // Own compositor layer per card (translate3d): Safari otherwise
+        // repaints a turned image every frame, which reads as shimmer and
+        // stepping at slow speeds.
+        force3D: true,
+      });
+      const sc = folder.getBoundingClientRect().width / folder.offsetWidth || 1;
+      const frontTop = front.getBoundingClientRect().top;
+      const unit = docs[0].offsetHeight * sc;
+      restY = docs.map((d, i) => {
+        const want = frontTop - unit * (REST_SLIVER + REST_STEP * i);
+        return (want - d.getBoundingClientRect().top) / sc;
+      });
+      gsap.set(docs, { y: (i: number) => restY[slotOf(i)] });
+      restAt = key;
+    };
+    measureRest();
 
-      const topOf = () =>
-        Math.min(...docs.map((d) => d.getBoundingClientRect().top));
-      const apply = (k: number) => {
-        gsap.set(folder, { y: FOLDER_DROP * k, scale: 1 + FOLDER_SCALE * k });
+    /* Slots, front (0) to back (last). A card takes its slot's fan pose,
+       rest depth, stacking order and shade. Fan: slot 0 is the right-most
+       card, the back slot the left-most, so the overlap reads as a hand.
+       All cards share one layout box, so slot poses don't depend on which
+       card fills them. */
+    const last = docs.length - 1;
+    const shades = docs.map((d) => d.querySelector<HTMLElement>(".folder-doc-shade")!);
+    const arts = docs.map((d) => d.querySelector<HTMLElement>(".folder-doc-art")!);
+    // Only a drifting picture gets its own layer: six at once drop frames.
+    if (fine && !rm) gsap.set(arts, { force3D: false });
+    const drifting = arts.map(() => false);
+    const setDrifting = (i: number, on: boolean) => {
+      if (drifting[i] === on) return;
+      drifting[i] = on;
+      arts[i].style.willChange = on ? "transform" : "";
+    };
+    const fanPos = (s: number) => last - s;
+    const fanRot = (s: number) =>
+      last ? -FAN_MAX_DEG + (2 * FAN_MAX_DEG * fanPos(s)) / last : 0;
+    // Shift each card so the TOPS land evenly spaced; rotation about the
+    // bottom edge has already moved its top by height × sin(angle).
+    const fanX = (s: number) =>
+      (fanPos(s) - last / 2) * FAN_SPACING * docs[0].offsetWidth -
+      docs[0].offsetHeight * Math.sin((fanRot(s) * Math.PI) / 180);
+    const fanDelay = (s: number) =>
+      Math.max(0, FAN_START_ORDER.indexOf(fanPos(s))) * RISE_STAGGER;
+
+    /* The cards' rise R: RISE_RATIO of the folder, capped at
+       MAX_RISE, then cut back (bisection on the real rects, fan and all)
+       only if the highest card would come within MIN_CLEARANCE of the
+       top of the screen. Once per viewport size; put back before paint. */
+    let rise = 0;
+    let riseAt = "";
+    const calibrate = () => {
+      measureRest();
+      const key = `${window.innerWidth}x${window.innerHeight}`;
+      if (!docs.length) return;
+      if (key === riseAt) {
+        buildPoses();
+        return;
+      }
+      const saved = docs.map((d) => [
+        Number(gsap.getProperty(d, "x")),
+        Number(gsap.getProperty(d, "y")),
+        Number(gsap.getProperty(d, "rotation")),
+      ]);
+      const topAt = (R: number) => {
         gsap.set(docs, {
-          yPercent: (i: number) =>
-            REST_DOC_Y[i] + (HOVER_DOC_Y[i] - REST_DOC_Y[i]) * k,
+          x: fanX,
+          y: (i: number) => restY[i] - R,
+          rotation: fanRot,
         });
-        return topOf();
+        return Math.min(...docs.map((d) => d.getBoundingClientRect().top));
       };
-
-      const restTop = topOf();
-      const folderH = folder.getBoundingClientRect().height;
-      // Proportional first, capped at the reference, then held back only
-      // if the screen is too short to fit that much travel.
-      const wanted = Math.min(RISE_RATIO * folderH, MAX_RISE);
-      const affordable = Math.max(0, restTop - MIN_CLEARANCE);
-      const target = restTop - Math.min(wanted, affordable);
-
-      let lo = 0;
-      let hi = MAX_LIFT;
-      if (apply(hi) > target) {
-        lift = hi; // even fully open it never reaches the line
-      } else {
-        for (let n = 0; n < 8; n++) {
+      const wanted = Math.min(RISE_RATIO * folder.getBoundingClientRect().height, MAX_RISE);
+      if (topAt(wanted) >= MIN_CLEARANCE) rise = wanted;
+      else {
+        let lo = 0;
+        let hi = wanted;
+        for (let n = 0; n < 10; n++) {
           const mid = (lo + hi) / 2;
-          if (apply(mid) > target) lo = mid;
+          if (topAt(mid) >= MIN_CLEARANCE) lo = mid;
           else hi = mid;
         }
-        lift = Math.max(MIN_LIFT, (lo + hi) / 2);
+        rise = lo;
       }
-
-      gsap.set(folder, { y: 0, scale: 1 });
-      gsap.set(docs, { yPercent: (i: number) => REST_DOC_Y[i] });
-      calibratedAt = key;
+      gsap.set(docs, {
+        x: (i: number) => saved[i][0],
+        y: (i: number) => saved[i][1],
+        rotation: (i: number) => saved[i][2],
+      });
+      riseAt = key;
+      buildPoses();
     };
 
-    const settle = (hovered: boolean) => {
-      gsap.to(folder, {
-        // Scaled by the same factor as the rest of the gesture. Left at a
-        // flat 1.035 it lifted the top sheet ~59px on its own, which put a
-        // floor under the reveal that no amount of easing off the fan
-        // could get below — on a 650px screen the sheet still cleared the
-        // top of the viewport.
-        scale: hovered ? 1 + FOLDER_SCALE * lift : 1,
-        // Drop the folder as the stack lifts, so the raised sheets keep
-        // clear of the top of the viewport instead of running off it.
-        y: hovered ? FOLDER_DROP * lift : 0,
-        ...(hovered ? SPRING_IN : SPRING_OUT),
-        overwrite: "auto",
-      });
-      // The caption sits under the folder; when the folder drops and the
-      // sheets fan out it has to move too, or the open stack lands on it.
-      if (caption) {
-        gsap.to(caption, {
-          y: hovered ? CAPTION_DROP * lift : 0,
-          ...(hovered ? SPRING_IN : SPRING_OUT),
-          overwrite: "auto",
-        });
+    /* The loop, as poses. P[s] is slot s's fan pose, rebuilt with the
+       measurements (never read per frame). Loop position t in [0, N):
+       t in [0,1) goes down through the pocket, front slot → back slot,
+       deepest at t = 0.5; t in [1, N) runs forward through the slots.
+       Every segment is a cubic Hermite whose tangents at each slot are
+       shared with the next segment (Catmull-Rom through the slots, the
+       pocket segment's ends included), so the path is one smooth curve. */
+    type Pose = { x: number; y: number; r: number };
+    let P: Pose[] = [];
+    let sinkY = 0; // y and scale at the deepest point of the pocket
+    let sinkS = 1;
+    const fanY = (s: number) => restY[s] - rise;
+    function buildPoses() {
+      // Pocket: between the open front's top edge and the folder's bottom.
+      const h = docs[0].offsetHeight;
+      const fh = front.offsetHeight;
+      const openDrop = fh * (REF_TOP_REST - topEdge(REF_REST_DEG + REF_SWING_DEG, REF_K));
+      const floor = 4;
+      sinkS = Math.min(1, (fh - openDrop - POCKET_GAP - floor) / h);
+      // At restY[0] the card's bottom is h × (1 − REST_SLIVER) below the
+      // closed front's top; move it to `floor` above the folder's bottom.
+      sinkY = restY[0] + fh - floor - h * (1 - REST_SLIVER);
+      P = docs.map((_, s) => ({ x: fanX(s), y: fanY(s), r: fanRot(s) }));
+    }
+    const herm = (a: number, b: number, m0: number, m1: number, f: number) => {
+      const f2 = f * f;
+      const f3 = f2 * f;
+      return (
+        (2 * f3 - 3 * f2 + 1) * a + (f3 - 2 * f2 + f) * m0 + (-2 * f3 + 3 * f2) * b + (f3 - f2) * m1
+      );
+    };
+    // Velocity through slot s, per unit of loop travel (toward the front).
+    const tan = (s: number, k: keyof Pose) =>
+      s === 0
+        ? P[0][k] - P[1][k]
+        : s === last
+          ? P[last - 1][k] - P[last][k]
+          : (P[s - 1][k] - P[s + 1][k]) / 2;
+    function pathAt(t: number) {
+      t = mod(t, N);
+      if (t < 1) {
+        const f = t;
+        const deep = Math.sin(Math.PI * f) ** 2; // 0 in the slots, 1 hidden
+        const pick = (k: keyof Pose) => herm(P[0][k], P[last][k], tan(0, k), tan(last, k), f);
+        return {
+          x: pick("x"),
+          y: pick("y") + (sinkY - (P[0].y + P[last].y) / 2) * deep,
+          r: pick("r"),
+          s: 1 - (1 - sinkS) * deep,
+          near: (1 - 0.8 * f) * (1 - deep), // no lean while in the pocket
+          z: f < 0.5 ? N + 1 : 0, // swap at the deepest point, hidden
+          sh: SHADE[0] + (SHADE[last] - SHADE[0]) * f,
+        };
       }
-      gsap.to(front, {
-        rotateX: hovered ? -13 : 0,
-        ...(hovered ? SPRING_IN : SPRING_OUT),
-        overwrite: "auto",
+      const s = N - t; // (0, last]
+      const s1 = Math.ceil(s - 1e-9); // the slot behind
+      const s0 = s1 - 1; // the slot ahead
+      const f = s1 - s; // 0 at s1 → 1 at s0
+      const pick = (k: keyof Pose) => herm(P[s1][k], P[s0][k], tan(s1, k), tan(s0, k), f);
+      return {
+        x: pick("x"),
+        y: pick("y"),
+        r: pick("r"),
+        s: 1,
+        near: 1 - (0.8 * s) / last,
+        z: Math.floor(t),
+        sh: SHADE[s1] + (SHADE[s0] - SHADE[s1]) * f,
+      };
+    }
+    const tOf = (i: number) => N - i + car.phase;
+    const setX = docs.map((d) => gsap.quickSetter(d, "x", "px"));
+    const setY = docs.map((d) => gsap.quickSetter(d, "y", "px"));
+    const setR = docs.map((d) => gsap.quickSetter(d, "rotation", "deg"));
+    // (quickSetter can't take the "scale" shorthand: one per axis.)
+    const setSX = docs.map((d) => gsap.quickSetter(d, "scaleX"));
+    const setSY = docs.map((d) => gsap.quickSetter(d, "scaleY"));
+    const setSh = shades.map((d) => gsap.quickSetter(d, "opacity"));
+    const setAX = arts.map((d) => gsap.quickSetter(d, "xPercent"));
+    const setASX = arts.map((d) => gsap.quickSetter(d, "scaleX"));
+    const setASY = arts.map((d) => gsap.quickSetter(d, "scaleY"));
+    // Cursor over the folder, -1..1 from its centre: where it is, and the
+    // smoothed value the fan follows. The box is read once per hover.
+    const lean = { tx: 0, ty: 0, x: 0, y: 0 };
+    let box: DOMRect | null = null;
+    const onMove = (e: PointerEvent) => {
+      if (!box) return;
+      const n = (v: number) => Math.max(-1, Math.min(1, v));
+      lean.tx = n(((e.clientX - box.left) / box.width) * 2 - 1);
+      lean.ty = n(((e.clientY - box.top) / box.height) * 2 - 1);
+    };
+    const zNow = docs.map(() => -1);
+    const setZ = (i: number, z: number) => {
+      if (zNow[i] === z) return;
+      zNow[i] = z;
+      docs[i].style.zIndex = String(z);
+    };
+    const render = () => {
+      docs.forEach((_, i) => {
+        const p = pathAt(tOf(i));
+        const life = car.speed;
+        const by = p.near * life;
+        setX[i](p.x + lean.x * LEAN_X * by);
+        setY[i](p.y + lean.y * LEAN_Y * by);
+        setR[i](p.r + lean.x * LEAN_DEG * by);
+        // 0 → 1 over the two slots of travel that end in the pocket,
+        // where it resets unseen (t = 0.5).
+        const q = Math.max(0, (mod(tOf(i) - 0.5, N) - (N - 2)) / 2);
+        setDrifting(i, q > 0);
+        setAX[i]((1 - 2 * q) * DRIFT * life);
+        const zoom = 1 + ZOOM * (1 - q) * life;
+        setASX[i](zoom);
+        setASY[i](zoom);
+        setSX[i](p.s);
+        setSY[i](p.s);
+        setSh[i](p.sh);
+        setZ(i, p.z);
       });
+    };
+
+    /* ONE ticker callback runs the carousel; added once, removed when the
+       stack has settled, so hover in/out can never run two loops. Holds
+       still off screen (AnimationGate's anim-idle) or in a hidden tab. */
+    let ticking = false;
+    const tick = (_t: number, dt: number) => {
+      if (folder.closest(".anim-idle") || document.hidden) return;
+      car.phase = mod(car.phase + (car.speed * dt * N) / (LOOP_S * 1000), N);
+      const k = 1 - Math.exp(-dt / (LEAN_S * 1000));
+      lean.x += (lean.tx - lean.x) * k;
+      lean.y += (lean.ty - lean.y) * k;
+      render();
+    };
+    const startTick = () => {
+      if (ticking) return;
+      ticking = true;
+      gsap.ticker.add(tick);
+    };
+    const stopTick = () => {
+      ticking = false;
+      gsap.ticker.remove(tick);
+    };
+    const rampUp = (delay: number) => {
+      gsap.to(car, {
+        speed: 1,
+        duration: RAMP_S * (1 - car.speed),
+        ease: "sine.inOut",
+        delay,
+        onStart: () => {
+          gsap.killTweensOf([...docs, ...shades, ...arts]);
+          lean.x = lean.y = 0;
+          startTick();
+        },
+      });
+    };
+
+    /* Every open/close starts from where things are, so quick in-out-in
+       never leaves the folder half open. Reduced motion: the same fan,
+       set instantly, and no carousel. */
+    const open = () => {
+      calibrate();
+      closeTl?.kill();
+      closeTl = null;
+      gsap.killTweensOf(car);
+      if (rm) {
+        state.q = 1;
+        applyFront();
+        gsap.set(docs, {
+          x: (i: number) => P[slotOf(i)].x,
+          y: (i: number) => P[slotOf(i)].y,
+          rotation: (i: number) => P[slotOf(i)].r,
+        });
+        return;
+      }
+      gsap.to(state, {
+        q: 1,
+        duration: OPEN_S,
+        ease: springEase,
+        onUpdate: applyFront,
+        overwrite: true,
+      });
+      // Already turning (a click or press while open): carry on.
+      if (ticking) {
+        rampUp(0);
+        return;
+      }
       docs.forEach((doc, i) => {
+        const p = pathAt(tOf(i));
+        setZ(i, p.z);
+        gsap.to(shades[i], { opacity: p.sh, duration: RISE_S, overwrite: true });
         gsap.to(doc, {
-          yPercent: hovered
-            ? REST_DOC_Y[i] + (HOVER_DOC_Y[i] - REST_DOC_Y[i]) * lift
-            : REST_DOC_Y[i],
-          ...(hovered ? SPRING_IN : SPRING_OUT),
-          delay: hovered ? i * 0.028 : 0,
-          overwrite: "auto",
+          x: p.x,
+          y: p.y,
+          rotation: p.r,
+          scale: 1,
+          duration: RISE_S,
+          ease: RISE_EASE,
+          delay: fanDelay(slotOf(i)),
+          overwrite: true,
         });
       });
+      rampUp(RISE_S + last * RISE_STAGGER);
     };
-    const onEnter = () => {
-      calibrate(); // the folder is at rest here, so the reading is valid
-      settle(true);
+    const close = () => {
+      gsap.killTweensOf(car);
+      if (rm) {
+        state.q = 0;
+        applyFront();
+        gsap.set(docs, { x: 0, rotation: 0, y: (i: number) => restY[slotOf(i)] });
+        return;
+      }
+      stopTick();
+      gsap.killTweensOf([state, ...docs, ...shades, ...arts]);
+      closeTl?.kill();
+      // Each card belongs to its nearest slot from here. Rounding can't
+      // change the visible order: a card in the pocket rounds to the front
+      // slot before its swap and to the back slot after it.
+      car.speed = 0;
+      car.phase = mod(Math.round(car.phase), N);
+      docs.forEach((_, i) => setZ(i, pathAt(tOf(i)).z));
+      arts.forEach((_, i) => setDrifting(i, false));
+      closeTl = gsap.timeline({
+        defaults: { ease: "power2.inOut" },
+        // A resize while open is picked up once everything is back at rest.
+        onComplete: () => {
+          if (!over) measureRest();
+        },
+      });
+      closeTl.to(
+        docs,
+        { x: 0, rotation: 0, scale: 1, y: (i: number) => restY[slotOf(i)], duration: DROP_S },
+        0,
+      );
+      closeTl.to(arts, { xPercent: 0, scale: 1, duration: DROP_S }, 0);
+      closeTl.to(shades, { opacity: (i: number) => SHADE[slotOf(i)], duration: DROP_S }, 0);
+      closeTl.to(state, { q: 0, duration: SHUT_S, onUpdate: applyFront }, SHUT_AT);
+    };
+
+    const onResize = () => {
+      if (!over && state.q === 0 && !closeTl?.isActive()) measureRest();
+    };
+    window.addEventListener("resize", onResize);
+
+    const onEnter = (e: PointerEvent) => {
+      over = true;
+      box = folder.getBoundingClientRect();
+      onMove(e);
+      open();
     };
     const onLeave = () => {
+      over = false;
       pressed = false;
-      settle(false);
+      close();
     };
     const onDown = () => {
+      if (rm) return;
       pressed = true;
       gsap.to(folder, { scale: 0.985, y: -2, ...PRESS, overwrite: "auto" });
     };
     const onUp = () => {
       if (!pressed) return;
       pressed = false;
-      settle(true);
+      gsap.to(folder, { scale: 1, y: 0, ...PRESS, overwrite: "auto" });
+      open();
     };
     if (fine) {
       folder.addEventListener("pointerenter", onEnter);
       folder.addEventListener("pointerleave", onLeave);
+      if (!rm) folder.addEventListener("pointermove", onMove);
       folder.addEventListener("pointerdown", onDown);
       folder.addEventListener("pointerup", onUp);
     }
@@ -991,13 +1359,12 @@ export default function WorkSequence() {
     // <Link> with no animation and, on some mobile browsers, a first tap
     // consumed only as the hover-simulation Safari gives touch before a
     // second tap actually follows the link. Attached unconditionally now:
-    // touch has no prior hover to have calibrated from, so this calls
-    // calibrate() itself before settling — cheap, since it's a no-op
-    // once already calibrated for the current viewport size.
+    // touch has no prior hover, so this runs the same open() itself.
     let navigateTimer = 0;
     let navigating = false;
-    const openDurationMs =
-      (SPRING_IN.duration + Math.max(0, docs.length - 1) * 0.028) * 1000 + 40;
+    // The push lands where it always has: 270ms after the click (45% of
+    // the old 600ms open), so the click behaviour is unchanged.
+    const openDurationMs = 600;
     /* Navigation used to wait for the ENTIRE open animation — 600ms with
        six docs — before router.push even started, and only then did the
        route begin fetching. The animation is playing throughout, so the
@@ -1010,12 +1377,11 @@ export default function WorkSequence() {
        ratio is deliberately not 0 — cutting straight to the push loses
        the open entirely, which is the bug this delay was added to fix. */
     const NAV_AT = 0.45;
-    const onFrontClick = (e: MouseEvent) => {
+    const onFolderClick = (e: MouseEvent) => {
       if (navigating) return;
       e.preventDefault();
       navigating = true;
-      calibrate();
-      settle(true);
+      open();
       navigateTimer = window.setTimeout(
         () => {
           router.push("/work");
@@ -1029,20 +1395,26 @@ export default function WorkSequence() {
        that is not animation. Idempotent in Next, so repeated hovers
        cost nothing. */
     const prefetchWork = () => router.prefetch("/work");
-    front.addEventListener("pointerenter", prefetchWork);
-    front.addEventListener("click", onFrontClick);
+    folder.addEventListener("pointerenter", prefetchWork);
+    folder.addEventListener("click", onFolderClick);
 
     return () => {
       if (fine) {
         folder.removeEventListener("pointerenter", onEnter);
         folder.removeEventListener("pointerleave", onLeave);
+        folder.removeEventListener("pointermove", onMove);
         folder.removeEventListener("pointerdown", onDown);
         folder.removeEventListener("pointerup", onUp);
       }
-      front.removeEventListener("click", onFrontClick);
-      front.removeEventListener("pointerenter", prefetchWork);
+      folder.removeEventListener("click", onFolderClick);
+      folder.removeEventListener("pointerenter", prefetchWork);
       window.clearTimeout(navigateTimer);
-      gsap.killTweensOf([folder, front, ...docs, ...(caption ? [caption] : [])]);
+      window.removeEventListener("resize", onResize);
+      stopTick();
+      stopTick();
+      gsap.killTweensOf(car);
+      closeTl?.kill();
+      gsap.killTweensOf([state, folder, front, ...docs, ...shades, ...arts]);
       root.classList.remove("spring-on");
     };
   }, [afterIntro, router]);
@@ -1119,33 +1491,33 @@ export default function WorkSequence() {
                 on-one-element cost this was addressing is real but
                 untouched for now — revisit once there's an actual
                 mechanism for the Safari bug, not another guess at one. */}
-            <div className="work-folder">
+            {/* The whole folder — back, cards and front — is one link to
+                the Projects page: one click target, one focus stop. The
+                cards are decoration inside it, not links of their own. */}
+            <Link
+              href="/work"
+              aria-label="View all projects"
+              className="work-folder block outline-offset-8"
+            >
                 <span aria-hidden className="folder-back" />
-                <span className="folder-docs">
+                <span aria-hidden className="folder-docs">
                   {DOC_PROJECTS.map((p, i) => (
-                    <button
-                      key={p.slug}
-                      type="button"
-                      className="folder-doc"
-                      data-i={i}
-                      aria-label={`${p.title} — quick look`}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        peek.open(p.slug);
-                      }}
-                    >
-                      <span
-                        className="folder-doc-inner peek-card"
-                        data-layout-id={peekId(p.slug)}
-                      >
+                    <span key={p.slug} className="folder-doc" data-i={i}>
+                      <span className="folder-doc-inner">
                         {/* Only the top band of each sheet clears the folder
-                            front, and these covers are landscape with their
-                            subject centred — unzoomed, the sliver on show is
-                            just empty backdrop (Interax read as a blank white
-                            sheet). Scaling about a point below centre lifts
-                            each cover's subject into the visible band. */}
+                            front, so the art is laid out larger than its
+                            frame (see .folder-doc-art). Brushed Lips' source
+                            is only 572px tall: less zoom keeps it sharp. */}
+                        <span
+                          className="folder-doc-art"
+                          style={
+                            p.slug === "brushed-lips"
+                              ? ({ "--zoom": 1.15 } as React.CSSProperties)
+                              : undefined
+                          }
+                        >
                         <Image
-                          src={p.cover.src}
+                          src={`/work/folder/${p.slug}.jpg`}
                           alt=""
                           fill
                           /* Eager, not the default lazy: these sheets sit
@@ -1162,33 +1534,22 @@ export default function WorkSequence() {
                              these into the initial preload set and compete
                              with the actual above-the-fold hero assets). */
                           loading="eager"
-                          /* The sheet renders ~650px wide and is then
-                             magnified 1.45x by the transform below, so the
-                             browser paints roughly 950 CSS px of image — and
-                             twice that on a retina display. The old 300px
-                             hint had Next serving a 640px file (384px at 1x)
-                             into that, which is where the softness came
-                             from. */
+                          /* The art is ~650 CSS px wide; the hint asks for
+                             a little more so retina gets the 1920px file. */
                           sizes="(max-width: 767px) 92vw, 950px"
                           quality={90}
                           className="object-cover"
-                          style={{
-                            transform: "scale(1.45)",
-                            transformOrigin: "50% 58%",
-                          }}
                         />
+                        </span>
                       </span>
-                    </button>
+                      <span className="folder-doc-shade" />
+                    </span>
                   ))}
                 </span>
-                <Link
-                  href="/work"
-                  aria-label="View all projects"
-                  className="folder-front outline-offset-8"
-                >
+                <span aria-hidden className="folder-front">
                   <span className="folder-label">My Work</span>
-                </Link>
-            </div>
+                </span>
+            </Link>
 
             <p className="seq-caption mt-12 text-body-s text-text-muted">
               Curious? Click the folder.

@@ -343,7 +343,12 @@ html.reveal-ready [data-reveal].is-in {
   position: relative;
   width: min(560px, 62vw);
   aspect-ratio: 6 / 5;
-  perspective: 1100px;
+  /* 20 × the front panel's height (80% of a 6:5 folder = 2/3 of its
+     width), so the hover tilt keeps the same foreshortening at every
+     size. Strong enough that the panel visibly widens as it opens, weak
+     enough that tilting it off flat never lifts its top edge first (see
+     frontAngle in WorkSequence.tsx). Nothing is tilted at rest. */
+  perspective: calc(min(560px, 62vw) * 13.33);
   cursor: pointer;
   /* A split that moved the transform to a child element (.folder-spring)
      was tried here, to stop WebKit re-rasterising this blur every
@@ -417,6 +422,10 @@ html.reveal-ready [data-reveal].is-in {
 .folder-docs {
   position: absolute;
   inset: 16% 4% 26% 4%;
+  /* Nothing of a card — edge or shadow — may show below the folder. The
+     folder's bottom is 26/58 = 44.83% of this box's height further down;
+     clip 10px inside it, behind the front. The other sides stay open. */
+  clip-path: inset(-100vh -100vw calc(-44.83% + 10px) -100vw);
 }
 
 /* Documents stacked with depth — square white cards with a thin border
@@ -449,33 +458,58 @@ html.reveal-ready [data-reveal].is-in {
   overflow: hidden;
 }
 
+/* The picture, laid out --zoom times its frame about a point just below
+   centre (50% 58%), which lifts each cover's subject into the band that
+   shows above the folder front. Laid out big rather than scaled up, so it
+   stays sharp when it gets its own layer to drift on. */
+.folder-doc-art {
+  --zoom: 1.45;
+  position: absolute;
+  width: calc(var(--zoom) * 100%);
+  height: calc(var(--zoom) * 100%);
+  left: calc((1 - var(--zoom)) * 50%);
+  top: calc((1 - var(--zoom)) * 58%);
+}
+
+/* Depth darkening as a black overlay rather than filter: brightness() —
+   identical result (brightness b = black at 1 − b), but opacity can follow
+   a card from slot to slot when the desktop stack rotates. */
+.folder-doc-shade {
+  position: absolute;
+  inset: -1px;
+  border-radius: 11px;
+  background: #000;
+  opacity: 0;
+  pointer-events: none;
+}
+.folder-doc[data-i="1"] .folder-doc-shade { opacity: 0.14; }
+.folder-doc[data-i="2"] .folder-doc-shade { opacity: 0.26; }
+.folder-doc[data-i="3"] .folder-doc-shade { opacity: 0.38; }
+.folder-doc[data-i="4"] .folder-doc-shade { opacity: 0.5; }
+.folder-doc[data-i="5"] .folder-doc-shade { opacity: 0.6; }
+
 .folder-doc[data-i="0"] {
   z-index: 5;
   transform: translate(-50%, 3%) scale(1);
 }
 .folder-doc[data-i="1"] {
   z-index: 4;
-  filter: brightness(0.86);
   transform: translate(-50%, 0%) scale(0.975);
 }
 .folder-doc[data-i="2"] {
   z-index: 3;
-  filter: brightness(0.74);
   transform: translate(-50%, -3%) scale(0.95);
 }
 .folder-doc[data-i="3"] {
   z-index: 2;
-  filter: brightness(0.62);
   transform: translate(-50%, -6%) scale(0.925);
 }
 .folder-doc[data-i="4"] {
   z-index: 1;
-  filter: brightness(0.5);
   transform: translate(-50%, -9%) scale(0.9);
 }
 .folder-doc[data-i="5"] {
   z-index: 0;
-  filter: brightness(0.4);
   transform: translate(-50%, -12%) scale(0.875);
 }
 
